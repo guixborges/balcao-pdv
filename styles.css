@@ -1,0 +1,57 @@
+:root { --brand: #0f5c4a; --accent: #f2a93b; --bg: #f4f5f3; --card: #fff; --text: #1d2321; --muted: #66706c; --line: #dfe3e0; --danger: #b3261e; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+header { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: var(--brand); color: #fff; }
+h1 { font-size: 1.2rem; margin: 0; }
+h2 { font-size: 1rem; margin: 20px 0 8px; }
+#status { font-size: .8rem; }
+main { max-width: 900px; margin: 0 auto; padding: 12px 12px 160px; }
+input, select, button { font: inherit; }
+input, select { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: inherit; }
+label { display: block; margin: 10px 0; font-size: .85rem; color: var(--muted); }
+label input, label select { margin-top: 4px; font-size: 1rem; color: var(--text); }
+button { cursor: pointer; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: inherit; }
+.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+.danger { color: var(--danger); }
+.wide { width: 100%; margin-top: 8px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > * { flex: 1; }
+.chips { display: flex; gap: 6px; overflow-x: auto; margin-top: 10px; }
+.chips:empty { display: none; }
+.chips button { flex: 0 0 auto; border-radius: 22px; }
+.chips .selected { background: var(--brand); border-color: var(--brand); color: #fff; }
+.group h2 { margin: 12px 0 6px; }
+.group button { flex: 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 10px; }
+.tile { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left; min-height: 96px; }
+.tile strong { color: var(--brand); }
+.tile small, .item small, .muted { color: var(--muted); }
+.tile:disabled { opacity: .45; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 8px; }
+.item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; margin-bottom: 6px; text-align: left; }
+.item div { display: flex; flex-direction: column; }
+.cancelled { text-decoration: line-through; opacity: .6; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; }
+.stats .card { margin: 0; }
+.stats b { display: block; font-size: 1.15rem; }
+#cartbar { position: fixed; left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); padding: 8px 12px; }
+#cartbar button { display: flex; justify-content: space-between; width: 100%; max-width: 876px; margin: 0 auto; padding: 14px 18px; background: var(--accent); border: 0; font-weight: 700; }
+nav { position: fixed; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(6, 1fr); background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+nav button { display: flex; flex-direction: column; align-items: center; border: 0; border-radius: 0; height: 64px; font-size: 1.15rem; padding: 6px 0; }
+nav button span { font-size: .65rem; color: var(--muted); }
+nav button.active { background: #e3efeb; }
+dialog { width: min(480px, calc(100% - 16px)); max-height: 90vh; border: 0; border-radius: 16px; padding: 16px; color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+pre { white-space: pre-wrap; background: var(--bg); padding: 12px; border-radius: 8px; font-size: .85rem; }
+.qr { display: block; width: min(300px, 100%); margin: 8px auto; }
+.center { text-align: center; }
+.item input.qty { width: 90px; flex: 0 0 auto; }
+textarea { width: 100%; font: .75rem monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; word-break: break-all; }
+#toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 10px 16px; border-radius: 10px; background: #1d2321; color: #fff; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 5; }
+#toast.show { opacity: 1; }
+@media print {
+  body > :not(dialog) { display: none; }
+  dialog { position: static; width: 100%; max-height: none; padding: 0; }
+  dialog button, dialog h2 { display: none; }
+  pre { background: none; padding: 0; }
+}
