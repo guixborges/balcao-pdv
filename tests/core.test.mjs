@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as core from '../www/core.js';
 import { catalogText, catalogLink, readCatalog, orderMessage, parseOrder } from '../www/catalog.js';
-import { crc16, pixKey, pixPayload } from '../www/pix.js';
+import { crc16, pixKey, pixPayload, pixList, savePixKey, removePixKey } from '../www/pix.js';
 
 function setup() {
   const s = core.emptyState();
@@ -167,4 +167,16 @@ test('catálogo: texto, link de ida e volta e pedido importado', async () => {
   const partial = parseOrder(s, '#BP1 a:99;sumiu:1;q:100');
   assert.deepEqual([partial.cart.length, partial.problems.length], [1, 2]);
   assert.throws(() => parseOrder(s, 'oi, quero um café'), /código/);
+});
+
+test('várias chaves Pix: mantém a antiga, troca a principal e exclui', () => {
+  const store = { pix: { type: 'email', key: 'a@example.com', name: 'A', city: 'B' } };
+  assert.equal(pixList(store)[0].key, 'a@example.com');
+  savePixKey(store, { id: '2', key: 'b@example.com' });
+  assert.deepEqual([pixList(store).map((k) => k.id), store.pix], [['principal', '2'], undefined]);
+  savePixKey(store, { id: '2', key: 'c@example.com' }, true);
+  assert.deepEqual(pixList(store).map((k) => k.key), ['c@example.com', 'a@example.com']);
+  removePixKey(store, '2');
+  removePixKey(store, 'principal');
+  assert.deepEqual(pixList(store), []);
 });

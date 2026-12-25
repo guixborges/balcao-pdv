@@ -1,5 +1,5 @@
 import * as core from './core.js';
-import { PIX_TYPES, pixKey, pixPayload } from './pix.js';
+import { PIX_TYPES, pixKey, pixPayload, pixList, savePixKey, removePixKey } from './pix.js';
 import { qrSvg } from './qr.js';
 import { catalogText, catalogLink, parseOrder } from './catalog.js';
 const { money, parseMoney, PAYMENTS, formatDay, dayKey, formatQty } = core;
@@ -117,9 +117,9 @@ const screens = {
     const today = dayKey();
     const sum = (list) => list.reduce((n, v) => n + v.total, 0);
     const overdue = sum(accounts.flatMap((a) => a.sales).filter((v) => v.dueDate < today));
-    const pix = state.store.pix;
+    const keys = pixList(state.store).length;
     return `<div class="stats"><div class="card">A receber<b>${money(sum(accounts))}</b></div><div class="card">Vencido<b class="${overdue ? 'danger' : ''}">${money(overdue)}</b></div></div>
-      <button class="wide" data-act="pix-config">${pix ? 'Alterar chave Pix' : 'Cadastrar chave Pix'}</button>
+      <button class="wide" data-act="${keys ? 'pix-keys' : 'pix-config'}">${keys ? `Chaves Pix (${keys})` : 'Cadastrar chave Pix'}</button>
       <h2>Contas em aberto</h2>` + (accounts.map((a) => `<button class="item" data-act="account" data-id="${esc(a.customerId)}"><div><b>${esc(a.name)}</b><small class="${a.due < today ? 'danger' : ''}">${a.sales.length} compra(s) · ${a.due < today ? 'vencida desde' : a.due === today ? 'vence hoje,' : 'vence em'} ${formatDay(a.due)}</small></div><span>${money(a.total)}</span></button>`).join('')
       || '<p class="muted">Nenhuma conta em aberto. Para criar uma, venda escolhendo a forma de pagamento “A prazo”.</p>');
   },
@@ -329,13 +329,20 @@ function chargeText() {
   return [state.store.name, `Cobrança para ${charge.name}`, ...lines, `Total: ${money(charge.total)}`, '', 'Pix copia e cola:', charge.code].join('\n');
 }
 
-function pixModal(customerId) {
-  if (!state.store.pix) { actions['pix-config'](); toast('Cadastre sua chave Pix primeiro.'); return; }
+const pixName = (k) => k.label || `${PIX_TYPES[k.type]}: ${k.key}`;
+
+function pixModal(customerId, keyId) {
+  const keys = pixList(state.store);
+  if (!keys.length) { actions['pix-config']({}); toast('Cadastre sua chave Pix primeiro.'); return; }
+  const key = keys.find((k) => k.id === keyId) ?? keys[0];
   const a = findAccount(customerId);
   try {
-    charge = { ...a, code: pixPayload(state.store.pix, a.total) };
-    openModal('Cobrança Pix', `<div class="center"><b>${esc(a.name)}</b><h2>${money(a.total)}</h2>${qrSvg(charge.code)}
-      <small class="muted">Recebedor: ${esc(state.store.pix.name)} · chave ${esc(state.store.pix.key)}</small></div>
+    charge = { ...a, code: pixPayload(key, a.total) };
+    const choices = keys.length > 1
+      ? `<small class="muted">Receber em:</small><div class="chips">${keys.map((k) => `<button data-act="pix" data-id="${esc(customerId)}" data-key="${esc(k.id)}" class="${k === key ? 'selected' : ''}">${esc(pixName(k))}</button>`).join('')}</div>`
+      : '';
+    openModal('Cobrança Pix', `${choices}<div class="center"><b>${esc(a.name)}</b><h2>${money(a.total)}</h2>${qrSvg(charge.code)}
+      <small class="muted">Recebedor: ${esc(key.name)} · chave ${esc(key.key)}</small></div>
       <textarea readonly rows="4">${esc(charge.code)}</textarea>
       <div class="row"><button data-act="copy-pix">Copiar código</button><button data-act="share-pix">Compartilhar</button></div>
       <p class="muted">O app não recebe aviso do banco. Confira o Pix no seu extrato antes de confirmar.</p>
@@ -343,6 +350,12 @@ function pixModal(customerId) {
   } catch (err) {
     toast(err.message);
   }
+}
+
+function pixKeysModal() {
+  const keys = pixList(state.store);
+  openModal('Chaves Pix', keys.map((k, i) => `<button class="item" data-act="pix-config" data-id="${esc(k.id)}"><div><b>${esc(pixName(k))}</b><small>${esc(k.key)} · ${esc(k.name)}</small></div>${i === 0 ? '<small>Principal</small>' : ''}</button>`).join('') +
+    '<button class="primary wide" data-act="pix-config">+ Adicionar chave</button>');
 }
 
 function settle(sales, method) {
@@ -415,7 +428,8 @@ const actions = {
   },
 
   account: ({ id }) => accountModal(id),
-  pix: ({ id }) => pixModal(id),
+  pix: ({ id, key }) => pixModal(id, key),
+  'pix-keys': pixKeysModal,
   'share-pix': () => shareText(chargeText()),
   async 'copy-pix'() {
     try { await navigator.clipboard.writeText(charge.code); toast('Código Pix copiado.'); }
@@ -438,16 +452,30 @@ const actions = {
       (d) => commit(() => core.reschedule(state, id, d.due)).ok);
   },
 
-  'pix-config'() {
-    const p = state.store.pix ?? { type: 'cpf', key: '', name: '', city: '' };
-    form('Chave Pix para cobranças',
+  'pix-config'({ id }) {
+    const keys = pixList(state.store);
+    const current = keys.find((k) => k.id === id);
+    const p = current ?? { type: 'cpf', key: '', label: '', name: keys[0]?.name ?? '', city: keys[0]?.city ?? '' };
+    form(current ? 'Editar chave Pix' : 'Nova chave Pix',
+      field('Apelido (opcional)', 'label', p.label, 'maxlength="30" placeholder="Ex.: Banco da loja"') +
       `<label>Tipo de chave<select name="type">${Object.entries(PIX_TYPES).map(([v, l]) => `<option value="${v}" ${v === p.type ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
       field('Chave Pix', 'key', p.key, 'required autocomplete="off"') +
-      field('Nome de quem recebe', 'name', p.name, 'required maxlength="25"') + field('Cidade', 'city', p.city, 'required maxlength="15"'),
+      field('Nome de quem recebe', 'name', p.name, 'required maxlength="25"') + field('Cidade', 'city', p.city, 'required maxlength="15"') +
+      `<label><input type="checkbox" name="primary" style="width:auto" ${keys[0] === current ? 'checked' : ''}> Usar como principal</label>`,
       (d) => {
-        if (!pixKey(d.type, d.key)) { toast(`Chave inválida para o tipo ${PIX_TYPES[d.type]}.`); return false; }
-        return commit(() => { state.store.pix = { type: d.type, key: d.key.trim(), name: d.name.trim(), city: d.city.trim() }; }).ok;
-      });
+        const normalized = pixKey(d.type, d.key);
+        if (!normalized) { toast(`Chave inválida para o tipo ${PIX_TYPES[d.type]}.`); return false; }
+        if (keys.some((k) => k.id !== id && pixKey(k.type, k.key) === normalized)) { toast('Esta chave já está cadastrada.'); return false; }
+        const entry = { id: current?.id ?? core.uid(), label: d.label.trim(), type: d.type, key: d.key.trim(), name: d.name.trim(), city: d.city.trim() };
+        if (commit(() => savePixKey(state.store, entry, d.primary === 'on')).ok) { render(); pixKeysModal(); }
+        return false; // a lista de chaves já substituiu o formulário
+      },
+      current ? `<button type="button" class="wide danger" data-act="del-pix" data-id="${esc(current.id)}">Excluir chave</button>` : '');
+  },
+
+  'del-pix'({ id }) {
+    if (!confirm('Excluir esta chave Pix?')) return;
+    if (commit(() => removePixKey(state.store, id)).ok) { render(); pixKeysModal(); }
   },
 
   cancel({ id }) {
