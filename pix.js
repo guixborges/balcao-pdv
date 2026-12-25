@@ -34,6 +34,25 @@ export function crc16(text) {
 const tlv = (id, value) => id + String(value.length).padStart(2, '0') + value;
 const plain = (text, max) => text.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, max).trim();
 
+/** Chaves cadastradas; a primeira é a principal. Aceita o formato antigo, de uma chave só. */
+export const pixList = (store) => store.pixKeys ?? (store.pix ? [{ id: 'principal', label: '', ...store.pix }] : []);
+
+/** Inclui ou altera uma chave. */
+export function savePixKey(store, entry, primary = false) {
+  const list = [...pixList(store)];
+  const at = list.findIndex((k) => k.id === entry.id);
+  if (at < 0) list.push(entry);
+  else list[at] = entry;
+  if (primary) list.sort((a, b) => (b.id === entry.id) - (a.id === entry.id));
+  store.pixKeys = list;
+  delete store.pix;
+}
+
+export function removePixKey(store, id) {
+  store.pixKeys = pixList(store).filter((k) => k.id !== id);
+  delete store.pix;
+}
+
 /** amount em centavos. */
 export function pixPayload({ type, key, name, city }, amount) {
   const k = pixKey(type, key);
