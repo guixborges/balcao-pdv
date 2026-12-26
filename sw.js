@@ -1,5 +1,5 @@
-const CACHE = 'balcao-v4';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'core.js', 'pix.js', 'qr.js', 'catalog.js', 'pedido.html', 'pedido.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'balcao-v5';
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'core.js', 'pix.js', 'qr.js', 'catalog.js', 'catalog-images.js', 'photos.js', 'pedido.html', 'pedido.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))));
 

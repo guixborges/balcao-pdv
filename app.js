@@ -2,6 +2,8 @@ import * as core from './core.js';
 import { PIX_TYPES, pixKey, pixPayload, pixList, savePixKey, removePixKey } from './pix.js';
 import { qrSvg } from './qr.js';
 import { catalogText, catalogLink, parseOrder } from './catalog.js';
+import { photos, loadPhotos, setPhoto, replacePhotos, resizePhoto } from './photos.js';
+import { catalogImages } from './catalog-images.js';
 const { money, parseMoney, PAYMENTS, formatDay, dayKey, formatQty } = core;
 
 const KEY = 'balcao-pdv';
@@ -42,6 +44,10 @@ function commit(change) {
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const photoTag = (id, cls) => (photos.has(id) ? `<img class="${cls}" src="${esc(photos.get(id))}" alt="">` : '');
+const photoFailed = () => toast('Não foi possível guardar a foto. Verifique o espaço do aparelho.');
+let pendingPhoto; // foto escolhida no formulário: undefined = sem mudança, null = remover
+let resizing = false;
 const priceLabel = (p) => money(p.price) + (p.unit === 'kg' ? '/kg' : '');
 const centsInput = (c) => (c / 100).toFixed(2).replace('.', ',');
 const when = (t) => new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -101,7 +107,7 @@ const screens = {
 
   produtos() {
     const list = [...state.products].sort((a, b) => a.name.localeCompare(b.name));
-    const row = (p) => `<button class="item" data-act="product" data-id="${esc(p.id)}"><div><b>${esc(p.name)}</b><small>${esc(p.code) || 'sem código'} · ${p.stock === null ? 'sem controle de estoque' : `estoque: ${esc(formatQty(p.stock, p.unit))}`}</small></div><span>${priceLabel(p)}</span></button>`;
+    const row = (p) => `<button class="item" data-act="product" data-id="${esc(p.id)}">${photoTag(p.id, 'thumb')}<div class="grow"><b>${esc(p.name)}</b><small>${esc(p.code) || 'sem código'} · ${p.stock === null ? 'sem controle de estoque' : `estoque: ${esc(formatQty(p.stock, p.unit))}`}</small></div><span>${priceLabel(p)}</span></button>`;
     const names = core.categories(state);
     const groups = [...names, ''].map((name) => {
       const items = list.filter((p) => (p.category || '') === name);
@@ -175,7 +181,7 @@ function tiles() {
     .filter((p) => category === null || (p.category || '') === category)
     .filter((p) => !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((p) => `<button class="tile" data-act="add" data-id="${esc(p.id)}" ${p.stock === 0 ? 'disabled' : ''}><span>${esc(p.name)}</span><strong>${priceLabel(p)}</strong>${p.stock === null ? '' : `<small>${esc(formatQty(p.stock, p.unit))} em estoque</small>`}</button>`)
+    .map((p) => `<button class="tile" data-act="add" data-id="${esc(p.id)}" ${p.stock === 0 ? 'disabled' : ''}>${photoTag(p.id, 'cover')}<span>${esc(p.name)}</span><strong>${priceLabel(p)}</strong>${p.stock === null ? '' : `<small>${esc(formatQty(p.stock, p.unit))} em estoque</small>`}</button>`)
     .join('') || '<p class="muted">Nada encontrado.</p>';
 }
 
@@ -292,6 +298,7 @@ function orderPageUrl() {
   return state.store.catalog?.url || (local ? '' : new URL('pedido.html', location.href).href);
 }
 
+let pages = []; // imagens do catálogo, também preparadas antes do toque
 let link = ''; // preparado antes do toque: o compartilhamento do Android exige resposta imediata
 
 async function catalogModal() {
@@ -299,7 +306,15 @@ async function catalogModal() {
   const url = orderPageUrl();
   const phone = state.store.catalog?.phone ? pixKey('telefone', state.store.catalog.phone) : null;
   link = url && phone ? await catalogLink(state, url, phone) : '';
-  openModal('Enviar catálogo', `<h2>Lista em texto</h2><p class="muted">O cliente lê os preços e responde escrevendo o pedido.</p>
+  openModal('Enviar catálogo', '<p class="muted">Preparando o catálogo…</p>');
+  pages = await catalogImages(state, photos);
+  if (!modal.open) return;
+  const withPhoto = state.products.filter((p) => photos.has(p.id)).length;
+  const parts = Math.ceil(pages.length / 10); // o Android aceita poucos arquivos por envio
+  const imageButtons = Array.from({ length: parts }, (_, i) => `<button class="primary wide" data-act="share-images" data-part="${i}">${parts > 1 ? `Compartilhar fotos, parte ${i + 1} de ${parts}` : 'Compartilhar catálogo com fotos'}</button>`).join('');
+  openModal('Enviar catálogo', `<h2>Catálogo com fotos</h2><p class="muted">${pages.length} imagem(ns) com nome e preço. ${withPhoto} de ${state.products.length} produto(s) com foto.</p>
+    ${pages.length ? imageButtons : '<p class="muted">Nenhum produto disponível em estoque.</p>'}
+    <h2>Lista em texto</h2><p class="muted">O cliente lê os preços e responde escrevendo o pedido.</p>
     <button class="primary wide" data-act="share-catalog">Compartilhar lista</button>
     <h2>Página de pedidos</h2><p class="muted">O cliente escolhe os itens e o pedido volta pronto no seu WhatsApp.</p>
     ${link ? '<button class="primary wide" data-act="share-link">Compartilhar link</button>'
@@ -391,6 +406,21 @@ const actions = {
   share: ({ id }) => shareText(core.receiptText(state, state.sales.find((v) => v.id === id))),
 
   catalog: catalogModal,
+  async 'share-images'({ part }) {
+    const files = pages.slice(part * 10, part * 10 + 10);
+    const text = link ? `Faça seu pedido na ${state.store.name}: ${link}` : `Catálogo ${state.store.name}`;
+    if (navigator.canShare?.({ files })) {
+      try { await navigator.share({ files, text }); }
+      catch (err) { if (err.name !== 'AbortError') toast('Não foi possível compartilhar.'); }
+      return;
+    }
+    for (const file of files) { // sem compartilhamento de arquivos: baixa as imagens
+      const url = URL.createObjectURL(file);
+      Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    toast('Imagens salvas em Downloads. Envie pelo WhatsApp.');
+  },
   'share-catalog': () => shareText(catalogText(state)),
   'share-link': () => shareText(`Faça seu pedido na ${state.store.name}: ${link}`),
 
@@ -485,7 +515,12 @@ const actions = {
 
   product({ id }) {
     const p = state.products.find((x) => x.id === id);
+    pendingPhoto = undefined;
+    resizing = false;
     form(p ? 'Editar produto' : 'Novo produto',
+      `<div id="preview">${p ? photoTag(p.id, 'preview') : ''}</div>
+      <label>Foto do produto (câmera ou galeria)<input type="file" id="photo" accept="image/*"></label>
+      <button type="button" class="wide" data-act="remove-photo" ${p && photos.has(p.id) ? '' : 'hidden'}>Remover foto</button>` +
       field('Nome', 'name', p?.name, 'required') +
       field('Categoria (toque numa abaixo ou digite uma nova)', 'category', p?.category, 'autocomplete="off" placeholder="Ex.: Bebidas"') +
       `<div class="chips">${core.categories(state).map((n) => `<button type="button" data-act="pick-category" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div>` +
@@ -493,6 +528,7 @@ const actions = {
       moneyField('Preço (R$) por unidade ou por kg', 'price', p ? centsInput(p.price) : '') +
       field('Código / código de barras', 'code', p?.code) + field('Estoque em unidades ou kg (vazio = não controlar)', 'stock', p?.stock == null ? '' : p.unit === 'kg' ? core.kilos(p.stock) : p.stock, 'inputmode="decimal" autocomplete="off"'),
       (d) => {
+        if (resizing) { toast('Aguarde a foto carregar.'); return false; }
         const price = readMoney(d.price);
         if (price === null || !d.name.trim()) return false;
         const text = d.stock.trim();
@@ -500,13 +536,23 @@ const actions = {
         if (text !== '' && stock === null) { toast(d.unit === 'kg' ? 'Estoque inválido. Use kg, por exemplo 12,500.' : 'Estoque deve ser um número inteiro.'); return false; }
         const data = { name: d.name.trim(), price, unit: d.unit, code: d.code.trim(), category: d.category, stock };
         if (p && (p.unit ?? 'un') !== d.unit) cart = cart.filter((i) => i.productId !== id);
-        return commit(() => {
+        const productId = p ? id : core.uid();
+        const saved = commit(() => {
           data.category = core.addCategory(state, data.category);
-          const target = state.products.find((x) => x.id === id);
+          const target = state.products.find((x) => x.id === productId);
           if (target) Object.assign(target, data);
-          else state.products.push({ id: core.uid(), ...data });
+          else state.products.push({ id: productId, ...data });
         }).ok;
+        if (saved && pendingPhoto !== undefined) setPhoto(productId, pendingPhoto).then(render, photoFailed);
+        return saved;
       }, p ? `<button type="button" class="wide danger" data-act="del-product" data-id="${esc(id)}">Excluir</button>` : '');
+  },
+
+  'remove-photo'() {
+    pendingPhoto = null;
+    $('#preview', modal).innerHTML = '';
+    $('#photo', modal).value = '';
+    $('[data-act=remove-photo]', modal).hidden = true;
   },
 
   'pick-category': ({ name }) => { $('form', modal).elements.category.value = name; },
@@ -536,6 +582,7 @@ const actions = {
   'del-product'({ id }) {
     if (!confirm('Excluir este produto? As vendas já feitas são mantidas.')) return;
     if (!commit(() => { state.products = state.products.filter((x) => x.id !== id); }).ok) return;
+    setPhoto(id, null).catch(() => {});
     cart = cart.filter((i) => i.productId !== id);
     closeModal();
     render();
@@ -588,12 +635,30 @@ const actions = {
   },
 
   export() {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...state, photos: Object.fromEntries(photos) })], { type: 'application/json' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `balcao-backup-${new Date().toISOString().slice(0, 10)}.json` });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 };
+
+modal.addEventListener('change', async (e) => {
+  if (e.target.id !== 'photo' || !e.target.files[0]) return;
+  const input = e.target;
+  resizing = true;
+  try {
+    const url = await resizePhoto(input.files[0]);
+    if (!input.isConnected) return; // o formulário já foi fechado
+    pendingPhoto = url;
+    $('#preview', modal).innerHTML = `<img class="preview" src="${url}" alt="">`;
+    $('[data-act=remove-photo]', modal).hidden = false;
+  } catch {
+    toast('Não consegui abrir essa imagem. Tente uma foto JPG ou PNG.');
+    input.value = '';
+  } finally {
+    resizing = false;
+  }
+});
 
 document.addEventListener('click', (e) => {
   const tabButton = e.target.closest('[data-tab]');
@@ -622,8 +687,11 @@ view.addEventListener('change', async (e) => {
   if (e.target.id === 'import' && e.target.files[0]) {
     try {
       const data = core.parseBackup(await e.target.files[0].text());
+      const images = data.photos ?? {};
+      delete data.photos; // as fotos não vão para o localStorage
       if (confirm('Substituir todos os dados atuais pelos do backup?') && commit(() => { state = data; }).ok) {
         cart = [];
+        await replacePhotos(images).catch(photoFailed);
         toast('Backup restaurado.');
       }
     } catch {
@@ -636,3 +704,4 @@ view.addEventListener('change', async (e) => {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 navigator.storage?.persist?.();
 render();
+loadPhotos().then(render, () => toast('Não foi possível carregar as fotos.'));
